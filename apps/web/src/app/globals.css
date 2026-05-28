@@ -1,0 +1,60 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  :root {
+    --background: 5 5 10;
+    --foreground: 248 248 255;
+    --card: 14 14 26;
+    --card-foreground: 248 248 255;
+    --border: 30 30 66;
+    --input: 20 20 42;
+    --ring: 240 160 50;
+    --primary: 240 160 50;
+    --primary-foreground: 5 5 10;
+    --muted: 25 25 55;
+    --muted-foreground: 150 150 180;
+    --accent: 40 40 90;
+    --accent-foreground: 248 248 255;
+    --destructive: 220 60 60;
+    --success: 60 200 120;
+    --warning: 240 160 50;
+    --radius: 0.5rem;
+  }
+}
+
+@layer base {
+  * { @apply border-border; }
+  body {
+    @apply bg-dark-950 text-foreground antialiased;
+    background-image: radial-gradient(ellipse 80% 80% at 50% -20%, rgba(120, 80, 255, 0.08), transparent);
+    min-height: 100vh;
+  }
+  h1, h2, h3, h4, h5, h6 { @apply font-semibold tracking-tight; }
+}
+
+@layer utilities {
+  .text-gradient {
+    @apply bg-gradient-to-r from-sand-400 to-sand-200 bg-clip-text text-transparent;
+  }
+  .card-dark {
+    @apply rounded-xl border border-dark-700 bg-dark-900/80 backdrop-blur-sm;
+  }
+  .card-glow {
+    @apply shadow-[0_0_30px_rgba(240,160,50,0.08)];
+  }
+  .badge-rarity-common    { @apply bg-slate-700/40 text-slate-300 border border-slate-600/40; }
+  .badge-rarity-uncommon  { @apply bg-green-900/40 text-green-300 border border-green-700/40; }
+  .badge-rarity-rare      { @apply bg-blue-900/40 text-blue-300 border border-blue-700/40; }
+  .badge-rarity-epic      { @apply bg-purple-900/40 text-purple-300 border border-purple-700/40; }
+  .badge-rarity-legendary { @apply bg-orange-900/40 text-orange-300 border border-orange-700/40; }
+  .badge-rarity-mythic    { @apply bg-red-900/40 text-red-300 border border-red-700/40; }
+
+  .skeleton {
+    @apply animate-pulse rounded-md bg-dark-700;
+    background: linear-gradient(90deg, rgb(20 20 42) 25%, rgb(30 30 66) 50%, rgb(20 20 42) 75%);
+    background-size: 200% 100%;
+    animation: shimmer 2s linear infinite;
+  }
+}

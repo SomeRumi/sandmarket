@@ -1,0 +1,984 @@
+// ─────────────────────────────────────────────────────────────────────────────
+// SANDMARKET — Prisma Schema
+// ─────────────────────────────────────────────────────────────────────────────
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ── Enums ─────────────────────────────────────────────────────────────────────
+
+enum UserRole {
+  USER
+  MODERATOR
+  ADMIN
+  FINANCE_ADMIN
+  SUPPORT_AGENT
+}
+
+enum UserStatus {
+  ACTIVE
+  RESTRICTED
+  UNDER_REVIEW
+  FROZEN
+  BANNED
+}
+
+enum ListingStatus {
+  DRAFT
+  ACTIVE
+  RESERVED
+  SOLD
+  CANCELLED
+  EXPIRED
+  DISPUTED
+  UNDER_REVIEW
+}
+
+enum OrderStatus {
+  PENDING_PAYMENT
+  RESERVED
+  AWAITING_ITEM_TRANSFER
+  TRANSFER_IN_PROGRESS
+  DELIVERED
+  COMPLETED
+  FAILED
+  REFUNDED
+  DISPUTED
+  MANUAL_REVIEW
+}
+
+enum DepositStatus {
+  PENDING
+  PROCESSING
+  COMPLETED
+  FAILED
+  CANCELLED
+  REFUNDED
+  MANUAL_REVIEW
+}
+
+enum WithdrawalStatus {
+  PENDING
+  UNDER_REVIEW
+  APPROVED
+  PROCESSING
+  PAID
+  REJECTED
+  FAILED
+  CANCELLED
+}
+
+enum TradeStatus {
+  PENDING
+  IN_PROGRESS
+  COMPLETED
+  FAILED
+  CANCELLED
+  MANUAL_REVIEW
+}
+
+enum LedgerEntryType {
+  DEPOSIT
+  WITHDRAWAL
+  PURCHASE
+  SALE_PROCEEDS
+  PLATFORM_FEE
+  REFUND
+  ADJUSTMENT
+  BONUS
+  CHARGEBACK
+  RESERVE_HOLD
+  RESERVE_RELEASE
+}
+
+enum BalanceType {
+  AVAILABLE
+  PENDING
+  HELD
+  FROZEN
+}
+
+enum NotificationType {
+  DEPOSIT_COMPLETED
+  LISTING_SOLD
+  PURCHASE_COMPLETED
+  LISTING_CANCELLED
+  WITHDRAWAL_APPROVED
+  WITHDRAWAL_REJECTED
+  MANUAL_REVIEW_TRIGGERED
+  DISPUTE_UPDATED
+  TRADE_COMPLETED
+  TRADE_FAILED
+  SYSTEM_ANNOUNCEMENT
+}
+
+enum ItemRarity {
+  COMMON
+  UNCOMMON
+  RARE
+  EPIC
+  LEGENDARY
+  MYTHIC
+}
+
+enum DisputeStatus {
+  OPEN
+  UNDER_REVIEW
+  RESOLVED
+  CLOSED
+}
+
+enum RiskLevel {
+  LOW
+  MEDIUM
+  HIGH
+  CRITICAL
+}
+
+enum AuditAction {
+  USER_CREATED
+  USER_UPDATED
+  USER_BANNED
+  USER_UNFROZEN
+  USER_ROLE_CHANGED
+  LISTING_CREATED
+  LISTING_CANCELLED
+  LISTING_UNDER_REVIEW
+  ORDER_CREATED
+  ORDER_COMPLETED
+  ORDER_REFUNDED
+  ORDER_DISPUTED
+  DEPOSIT_COMPLETED
+  DEPOSIT_REFUNDED
+  WITHDRAWAL_APPROVED
+  WITHDRAWAL_REJECTED
+  WALLET_ADJUSTED
+  WALLET_FROZEN
+  TRADE_COMPLETED
+  TRADE_FAILED
+  DISPUTE_OPENED
+  DISPUTE_RESOLVED
+  ADMIN_NOTE_ADDED
+  FEATURE_FLAG_CHANGED
+  SITE_SETTING_CHANGED
+  KYC_STATUS_CHANGED
+}
+
+// ── User & Auth ───────────────────────────────────────────────────────────────
+
+model User {
+  id            String     @id @default(cuid())
+  steamId       String?    @unique
+  email         String?    @unique
+  username      String     @unique
+  avatarUrl     String?
+  role          UserRole   @default(USER)
+  status        UserStatus @default(ACTIVE)
+  reputationScore Int      @default(0)
+  totalSales    Int        @default(0)
+  totalPurchases Int       @default(0)
+
+  // Compliance / Terms
+  acceptedTermsAt       DateTime?
+  acceptedPrivacyAt     DateTime?
+  acceptedRiskAt        DateTime?
+  termsVersion          String?
+  privacyVersion        String?
+
+  // 2FA
+  twoFactorEnabled      Boolean  @default(false)
+  twoFactorSecret       String?
+
+  // Metadata
+  lastLoginAt           DateTime?
+  lastLoginIp           String?
+  registrationIp        String?
+  country               String?
+  timezone              String?
+
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  profile              UserProfile?
+  wallet               Wallet?
+  linkedAccounts       LinkedAccount[]
+  sessions             Session[]
+  listings             Listing[]
+  buyerOrders          Order[]          @relation("BuyerOrders")
+  sellerOrders         Order[]          @relation("SellerOrders")
+  deposits             Deposit[]
+  withdrawals          Withdrawal[]
+  notifications        Notification[]
+  disputes             Dispute[]        @relation("DisputeOpener")
+  auditLogs            AuditLog[]       @relation("AuditLogActor")
+  auditLogsTarget      AuditLog[]       @relation("AuditLogTarget")
+  riskFlags            RiskFlag[]
+  kycCase              KycCasePlaceholder?
+  inventorySyncJobs    InventorySyncJob[]
+  itemOwnerships       ItemOwnership[]
+  userAcceptances      UserAcceptance[]
+  supportTickets       SupportTicket[]
+
+  @@index([steamId])
+  @@index([email])
+  @@index([status])
+  @@index([createdAt])
+}
+
+model UserProfile {
+  id          String  @id @default(cuid())
+  userId      String  @unique
+  bio         String?
+  displayName String?
+  twitterHandle String?
+  discordHandle String?
+  isPublic    Boolean @default(true)
+
+  notifEmail               Boolean @default(true)
+  notifInApp               Boolean @default(true)
+  notifDepositCompleted    Boolean @default(true)
+  notifListingSold         Boolean @default(true)
+  notifPurchaseCompleted   Boolean @default(true)
+  notifWithdrawalUpdate    Boolean @default(true)
+  notifDisputeUpdate       Boolean @default(true)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model UserAcceptance {
+  id          String   @id @default(cuid())
+  userId      String
+  documentType String  // 'terms', 'privacy', 'risk_disclosure'
+  version     String
+  acceptedAt  DateTime @default(now())
+  ipAddress   String?
+  userAgent   String?
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, documentType])
+}
+
+model Session {
+  id           String   @id @default(cuid())
+  userId       String
+  token        String   @unique
+  refreshToken String?  @unique
+  ipAddress    String?
+  userAgent    String?
+  country      String?
+  expiresAt    DateTime
+  revokedAt    DateTime?
+  createdAt    DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([token])
+  @@index([refreshToken])
+}
+
+model LinkedAccount {
+  id           String   @id @default(cuid())
+  userId       String
+  provider     String   // 'steam'
+  providerAccountId String
+  displayName  String?
+  avatarUrl    String?
+  accessToken  String?
+  refreshToken String?
+  tokenExpiry  DateTime?
+  metadata     Json?
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([provider, providerAccountId])
+  @@index([userId])
+}
+
+model UserRestriction {
+  id         String   @id @default(cuid())
+  userId     String
+  type       String   // 'selling', 'buying', 'withdrawal', 'deposit', 'all'
+  reason     String
+  expiresAt  DateTime?
+  createdBy  String
+  createdAt  DateTime @default(now())
+  liftedAt   DateTime?
+  liftedBy   String?
+
+  @@index([userId])
+}
+
+// ── Wallet & Ledger ───────────────────────────────────────────────────────────
+
+model Wallet {
+  id               String   @id @default(cuid())
+  userId           String   @unique
+  currency         String   @default("USD")
+  availableBalance Int      @default(0) // cents
+  pendingBalance   Int      @default(0)
+  heldBalance      Int      @default(0)
+  frozenBalance    Int      @default(0)
+  totalDeposited   Int      @default(0)
+  totalWithdrawn   Int      @default(0)
+  version          Int      @default(0) // optimistic lock
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  user             User              @relation(fields: [userId], references: [id], onDelete: Cascade)
+  ledgerEntries    LedgerEntry[]
+  walletTransactions WalletTransaction[]
+  holds            Hold[]
+  snapshots        WalletBalanceSnapshot[]
+
+  @@index([userId])
+}
+
+model LedgerEntry {
+  id              String          @id @default(cuid())
+  walletId        String
+  type            LedgerEntryType
+  balanceType     BalanceType     @default(AVAILABLE)
+  amount          Int             // cents; positive = credit, negative = debit
+  balanceBefore   Int
+  balanceAfter    Int
+  description     String
+  referenceId     String?         // orderId, depositId, withdrawalId, etc.
+  referenceType   String?         // 'order', 'deposit', 'withdrawal', 'adjustment'
+  idempotencyKey  String?         @unique
+  metadata        Json?
+  createdAt       DateTime        @default(now())
+
+  wallet Wallet @relation(fields: [walletId], references: [id])
+
+  @@index([walletId])
+  @@index([referenceId, referenceType])
+  @@index([type])
+  @@index([createdAt])
+}
+
+model WalletTransaction {
+  id             String   @id @default(cuid())
+  walletId       String
+  type           LedgerEntryType
+  amount         Int
+  currency       String   @default("USD")
+  status         String   @default("COMPLETED")
+  description    String
+  referenceId    String?
+  referenceType  String?
+  metadata       Json?
+  createdAt      DateTime @default(now())
+
+  wallet Wallet @relation(fields: [walletId], references: [id])
+
+  @@index([walletId])
+  @@index([createdAt])
+}
+
+model WalletBalanceSnapshot {
+  id               String   @id @default(cuid())
+  walletId         String
+  availableBalance Int
+  pendingBalance   Int
+  heldBalance      Int
+  frozenBalance    Int
+  snapshotAt       DateTime @default(now())
+
+  wallet Wallet @relation(fields: [walletId], references: [id])
+
+  @@index([walletId, snapshotAt])
+}
+
+model Hold {
+  id          String   @id @default(cuid())
+  walletId    String
+  amount      Int
+  reason      String
+  referenceId String?
+  expiresAt   DateTime?
+  releasedAt  DateTime?
+  createdAt   DateTime @default(now())
+
+  wallet Wallet @relation(fields: [walletId], references: [id])
+
+  @@index([walletId])
+}
+
+// ── Deposits ──────────────────────────────────────────────────────────────────
+
+model Deposit {
+  id               String        @id @default(cuid())
+  userId           String
+  amount           Int           // cents
+  currency         String        @default("USD")
+  status           DepositStatus @default(PENDING)
+  provider         String        @default("stripe")
+  providerIntentId String?       @unique
+  providerChargeId String?
+  idempotencyKey   String        @unique
+  ipAddress        String?
+  country          String?
+  fraudScore       Float?
+  flaggedForReview Boolean       @default(false)
+  reviewReason     String?
+  reviewedBy       String?
+  reviewedAt       DateTime?
+  adminHold        Boolean       @default(false)
+  failureReason    String?
+  completedAt      DateTime?
+  metadata         Json?
+  createdAt        DateTime      @default(now())
+  updatedAt        DateTime      @updatedAt
+
+  user          User                   @relation(fields: [userId], references: [id])
+  webhookEvents DepositWebhookEvent[]
+
+  @@index([userId])
+  @@index([status])
+  @@index([providerIntentId])
+  @@index([createdAt])
+}
+
+model DepositWebhookEvent {
+  id          String   @id @default(cuid())
+  depositId   String?
+  provider    String
+  eventType   String
+  providerEventId String @unique
+  payload     Json
+  processed   Boolean  @default(false)
+  processedAt DateTime?
+  error       String?
+  createdAt   DateTime @default(now())
+
+  deposit Deposit? @relation(fields: [depositId], references: [id])
+
+  @@index([depositId])
+  @@index([providerEventId])
+}
+
+// ── Withdrawals ───────────────────────────────────────────────────────────────
+
+model Withdrawal {
+  id               String           @id @default(cuid())
+  userId           String
+  amount           Int              // cents (after fees if any)
+  currency         String           @default("USD")
+  status           WithdrawalStatus @default(PENDING)
+  provider         String?
+  providerPayoutId String?
+  idempotencyKey   String           @unique
+  bankAccountLast4 String?
+  payoutMethod     String?          // 'bank', 'paypal', etc.
+  payoutDetails    Json?            // encrypted payout destination (redacted in logs)
+  reviewedBy       String?
+  reviewedAt       DateTime?
+  rejectionReason  String?
+  processedAt      DateTime?
+  failureReason    String?
+  metadata         Json?
+  createdAt        DateTime         @default(now())
+  updatedAt        DateTime         @updatedAt
+
+  user User @relation(fields: [userId], references: [id])
+
+  @@index([userId])
+  @@index([status])
+  @@index([createdAt])
+}
+
+// ── Item Catalog ──────────────────────────────────────────────────────────────
+
+model Collection {
+  id          String  @id @default(cuid())
+  name        String  @unique
+  slug        String  @unique
+  description String?
+  imageUrl    String?
+  featured    Boolean @default(false)
+  sortOrder   Int     @default(0)
+  createdAt   DateTime @default(now())
+
+  items Item[]
+
+  @@index([slug])
+}
+
+model Category {
+  id        String @id @default(cuid())
+  name      String @unique
+  slug      String @unique
+  parent    String?
+  iconUrl   String?
+  sortOrder Int    @default(0)
+
+  items Item[]
+
+  @@index([slug])
+}
+
+model Item {
+  id           String    @id @default(cuid())
+  name         String
+  slug         String    @unique
+  description  String?
+  imageUrl     String?
+  thumbnailUrl String?
+  rarity       ItemRarity @default(COMMON)
+  categoryId   String?
+  collectionId String?
+  type         String?   // 'hat', 'suit', 'spray', 'pet', etc.
+  appId        String?   // S&box app / game identifier
+  marketHash   String?   @unique // normalized key for deduplication
+  marketEnabled Boolean  @default(true)
+  liquidity    Float     @default(0)
+  avgSalePrice Int?
+  lastSalePrice Int?
+  totalSales   Int       @default(0)
+  metadata     Json?
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+
+  category     Category?     @relation(fields: [categoryId], references: [id])
+  collection   Collection?   @relation(fields: [collectionId], references: [id])
+  variants     ItemVariant[]
+  ownerships   ItemOwnership[]
+  listings     Listing[]
+  priceHistory PriceHistory[]
+  saleRecords  SaleRecord[]
+  tags         ItemTag[]
+
+  @@index([slug])
+  @@index([rarity])
+  @@index([categoryId])
+  @@index([collectionId])
+  @@index([marketEnabled])
+}
+
+model ItemVariant {
+  id        String @id @default(cuid())
+  itemId    String
+  name      String
+  value     String
+  imageUrl  String?
+
+  item Item @relation(fields: [itemId], references: [id], onDelete: Cascade)
+
+  @@unique([itemId, name, value])
+}
+
+model Tag {
+  id   String @id @default(cuid())
+  name String @unique
+  slug String @unique
+
+  items ItemTag[]
+}
+
+model ItemTag {
+  itemId String
+  tagId  String
+
+  item Item @relation(fields: [itemId], references: [id], onDelete: Cascade)
+  tag  Tag  @relation(fields: [tagId], references: [id], onDelete: Cascade)
+
+  @@id([itemId, tagId])
+}
+
+model ItemOwnership {
+  id              String    @id @default(cuid())
+  userId          String
+  itemId          String
+  assetId         String?   // provider-side unique asset identifier
+  tradable        Boolean   @default(true)
+  marketable      Boolean   @default(true)
+  cooldownUntil   DateTime?
+  locked          Boolean   @default(false)
+  verifiedAt      DateTime?
+  sourceProvider  String    @default("steam")
+  metadata        Json?
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  user User @relation(fields: [userId], references: [id])
+  item Item @relation(fields: [itemId], references: [id])
+
+  @@unique([userId, assetId])
+  @@index([userId])
+  @@index([itemId])
+}
+
+model InventorySyncJob {
+  id         String   @id @default(cuid())
+  userId     String
+  status     String   @default("PENDING") // PENDING, RUNNING, COMPLETED, FAILED
+  itemCount  Int?
+  error      String?
+  startedAt  DateTime?
+  completedAt DateTime?
+  createdAt  DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id])
+
+  @@index([userId])
+}
+
+// ── Listings ──────────────────────────────────────────────────────────────────
+
+model Listing {
+  id              String        @id @default(cuid())
+  sellerId        String
+  itemId          String
+  ownershipId     String?
+  priceUsd        Int           // cents
+  status          ListingStatus @default(DRAFT)
+  platformFeeRate Float         @default(0.02)
+  platformFee     Int           // cents
+  sellerProceeds  Int           // cents
+  description     String?
+  expiresAt       DateTime?
+  soldAt          DateTime?
+  cancelledAt     DateTime?
+  reviewReason    String?
+  viewCount       Int           @default(0)
+  metadata        Json?
+  createdAt       DateTime      @default(now())
+  updatedAt       DateTime      @updatedAt
+
+  seller   User    @relation(fields: [sellerId], references: [id])
+  item     Item    @relation(fields: [itemId], references: [id])
+  order    Order?
+  events   ListingEvent[]
+
+  @@index([sellerId])
+  @@index([itemId])
+  @@index([status])
+  @@index([priceUsd])
+  @@index([createdAt])
+}
+
+model ListingEvent {
+  id        String   @id @default(cuid())
+  listingId String
+  type      String   // 'created', 'activated', 'reserved', 'sold', 'cancelled', 'expired', 'price_changed', 'under_review'
+  actorId   String?
+  note      String?
+  metadata  Json?
+  createdAt DateTime @default(now())
+
+  listing Listing @relation(fields: [listingId], references: [id])
+
+  @@index([listingId])
+}
+
+// ── Orders ────────────────────────────────────────────────────────────────────
+
+model Order {
+  id              String      @id @default(cuid())
+  listingId       String      @unique
+  buyerId         String
+  sellerId        String
+  itemId          String
+  status          OrderStatus @default(PENDING_PAYMENT)
+  priceUsd        Int         // cents
+  platformFeeRate Float       @default(0.02)
+  platformFee     Int         // cents
+  sellerProceeds  Int         // cents
+  idempotencyKey  String      @unique
+  completedAt     DateTime?
+  failedAt        DateTime?
+  refundedAt      DateTime?
+  failureReason   String?
+  metadata        Json?
+  createdAt       DateTime    @default(now())
+  updatedAt       DateTime    @updatedAt
+
+  listing     Listing      @relation(fields: [listingId], references: [id])
+  buyer       User         @relation("BuyerOrders", fields: [buyerId], references: [id])
+  seller      User         @relation("SellerOrders", fields: [sellerId], references: [id])
+  tradeSession TradeSession?
+  saleRecord  SaleRecord?
+  disputes    Dispute[]
+  events      OrderEvent[]
+
+  @@index([buyerId])
+  @@index([sellerId])
+  @@index([status])
+  @@index([createdAt])
+}
+
+model OrderEvent {
+  id        String   @id @default(cuid())
+  orderId   String
+  type      String
+  actorId   String?
+  note      String?
+  metadata  Json?
+  createdAt DateTime @default(now())
+
+  order Order @relation(fields: [orderId], references: [id])
+
+  @@index([orderId])
+}
+
+// ── Trade Engine ──────────────────────────────────────────────────────────────
+
+model TradeSession {
+  id            String      @id @default(cuid())
+  orderId       String      @unique
+  status        TradeStatus @default(PENDING)
+  provider      String      @default("mock")
+  providerRef   String?
+  attempts      Int         @default(0)
+  maxAttempts   Int         @default(5)
+  lastError     String?
+  completedAt   DateTime?
+  failedAt      DateTime?
+  expiresAt     DateTime?
+  metadata      Json?
+  createdAt     DateTime    @default(now())
+  updatedAt     DateTime    @updatedAt
+
+  order  Order        @relation(fields: [orderId], references: [id])
+  events TradeEvent[]
+
+  @@index([status])
+  @@index([orderId])
+}
+
+model TradeEvent {
+  id             String   @id @default(cuid())
+  tradeSessionId String
+  type           String   // 'initiated', 'offer_sent', 'offer_accepted', 'transfer_confirmed', 'completed', 'failed', 'retrying'
+  note           String?
+  metadata       Json?
+  createdAt      DateTime @default(now())
+
+  tradeSession TradeSession @relation(fields: [tradeSessionId], references: [id])
+
+  @@index([tradeSessionId])
+}
+
+// ── Price History & Analytics ─────────────────────────────────────────────────
+
+model PriceHistory {
+  id        String   @id @default(cuid())
+  itemId    String
+  price     Int      // cents
+  volume    Int      @default(1)
+  recordedAt DateTime @default(now())
+
+  item Item @relation(fields: [itemId], references: [id])
+
+  @@index([itemId, recordedAt])
+}
+
+model SaleRecord {
+  id         String   @id @default(cuid())
+  itemId     String
+  orderId    String   @unique
+  price      Int      // cents
+  platformFee Int
+  sellerProceeds Int
+  soldAt     DateTime @default(now())
+
+  item  Item  @relation(fields: [itemId], references: [id])
+  order Order @relation(fields: [orderId], references: [id])
+
+  @@index([itemId, soldAt])
+}
+
+// ── Notifications ─────────────────────────────────────────────────────────────
+
+model Notification {
+  id            String           @id @default(cuid())
+  userId        String
+  type          NotificationType
+  title         String
+  body          String
+  read          Boolean          @default(false)
+  readAt        DateTime?
+  referenceId   String?
+  referenceType String?
+  metadata      Json?
+  createdAt     DateTime         @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, read])
+  @@index([userId, createdAt])
+}
+
+// ── Disputes & Support ────────────────────────────────────────────────────────
+
+model Dispute {
+  id           String        @id @default(cuid())
+  orderId      String
+  openedById   String
+  reason       String
+  description  String?
+  status       DisputeStatus @default(OPEN)
+  resolution   String?
+  resolvedById String?
+  resolvedAt   DateTime?
+  metadata     Json?
+  createdAt    DateTime      @default(now())
+  updatedAt    DateTime      @updatedAt
+
+  order     Order             @relation(fields: [orderId], references: [id])
+  openedBy  User              @relation("DisputeOpener", fields: [openedById], references: [id])
+  evidence  DisputeEvidence[]
+
+  @@index([orderId])
+  @@index([status])
+}
+
+model DisputeEvidence {
+  id         String   @id @default(cuid())
+  disputeId  String
+  uploadedBy String
+  type       String   // 'screenshot', 'text', 'video'
+  url        String?
+  content    String?
+  createdAt  DateTime @default(now())
+
+  dispute Dispute @relation(fields: [disputeId], references: [id])
+
+  @@index([disputeId])
+}
+
+model SupportTicket {
+  id          String   @id @default(cuid())
+  userId      String
+  subject     String
+  body        String
+  status      String   @default("OPEN") // OPEN, IN_PROGRESS, RESOLVED, CLOSED
+  assignedTo  String?
+  resolvedAt  DateTime?
+  metadata    Json?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  user User @relation(fields: [userId], references: [id])
+
+  @@index([userId])
+  @@index([status])
+}
+
+// ── Admin & Audit ─────────────────────────────────────────────────────────────
+
+model AuditLog {
+  id         String      @id @default(cuid())
+  actorId    String?     // null for system actions
+  targetId   String?
+  targetType String?     // 'user', 'order', 'listing', 'wallet', etc.
+  action     AuditAction
+  ipAddress  String?
+  userAgent  String?
+  before     Json?
+  after      Json?
+  metadata   Json?
+  createdAt  DateTime    @default(now())
+
+  actor  User? @relation("AuditLogActor", fields: [actorId], references: [id])
+  target User? @relation("AuditLogTarget", fields: [targetId], references: [id])
+
+  @@index([actorId])
+  @@index([targetId, targetType])
+  @@index([action])
+  @@index([createdAt])
+}
+
+model AdminNote {
+  id          String   @id @default(cuid())
+  targetId    String
+  targetType  String   // 'user', 'order', 'dispute', 'listing'
+  authorId    String
+  content     String
+  isInternal  Boolean  @default(true)
+  createdAt   DateTime @default(now())
+
+  @@index([targetId, targetType])
+}
+
+model RiskFlag {
+  id          String    @id @default(cuid())
+  userId      String
+  type        String    // 'suspicious_deposit', 'unusual_trade_volume', 'chargeback', 'sanctions_hit'
+  level       RiskLevel @default(MEDIUM)
+  description String
+  resolved    Boolean   @default(false)
+  resolvedBy  String?
+  resolvedAt  DateTime?
+  metadata    Json?
+  createdAt   DateTime  @default(now())
+
+  user User @relation(fields: [userId], references: [id])
+
+  @@index([userId])
+  @@index([resolved])
+}
+
+model KycCasePlaceholder {
+  id            String   @id @default(cuid())
+  userId        String   @unique
+  status        String   @default("NOT_STARTED") // NOT_STARTED, PENDING, APPROVED, REJECTED, MANUAL_REVIEW
+  provider      String?
+  providerRef   String?
+  level         Int      @default(0) // 0=none, 1=basic, 2=enhanced
+  submittedAt   DateTime?
+  reviewedAt    DateTime?
+  rejectionReason String?
+  metadata      Json?
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  user User @relation(fields: [userId], references: [id])
+}
+
+// ── Feature Flags & Site Settings ─────────────────────────────────────────────
+
+model FeatureFlag {
+  id          String   @id @default(cuid())
+  key         String   @unique
+  value       Boolean  @default(false)
+  description String?
+  updatedBy   String?
+  updatedAt   DateTime @updatedAt
+  createdAt   DateTime @default(now())
+}
+
+model SiteSetting {
+  id          String   @id @default(cuid())
+  key         String   @unique
+  value       String
+  description String?
+  updatedBy   String?
+  updatedAt   DateTime @updatedAt
+  createdAt   DateTime @default(now())
+}
+
+model ReconciliationRun {
+  id          String   @id @default(cuid())
+  type        String   // 'daily', 'manual', 'deposit_check', 'order_check'
+  status      String   @default("RUNNING")
+  findings    Json?
+  resolvedCount Int    @default(0)
+  errorCount  Int      @default(0)
+  startedAt   DateTime @default(now())
+  completedAt DateTime?
+  runBy       String?
+}

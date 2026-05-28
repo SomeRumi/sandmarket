@@ -1,0 +1,30 @@
+{
+  "name": "sandmarket",
+  "version": "0.1.0",
+  "private": true,
+  "packageManager": "pnpm@9.0.0",
+  "engines": {
+    "node": ">=20.0.0",
+    "pnpm": ">=9.0.0"
+  },
+  "scripts": {
+    "dev": "turbo run dev --parallel",
+    "build": "turbo run build",
+    "test": "turbo run test",
+    "test:e2e": "turbo run test:e2e",
+    "lint": "turbo run lint",
+    "format": "turbo run format",
+    "typecheck": "turbo run typecheck",
+    "db:migrate": "pnpm --filter @sandmarket/api db:migrate",
+    "db:migrate:deploy": "pnpm --filter @sandmarket/api db:migrate:deploy",
+    "db:seed": "pnpm --filter @sandmarket/api db:seed",
+    "db:studio": "pnpm --filter @sandmarket/api db:studio",
+    "db:reset": "pnpm --filter @sandmarket/api db:reset",
+    "clean": "turbo run clean && rm -rf node_modules"
+  },
+  "devDependencies": {
+    "turbo": "^2.0.0",
+    "prettier": "^3.2.0",
+    "eslint": "^8.57.0"
+  }
+}
